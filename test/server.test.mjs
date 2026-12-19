@@ -52,6 +52,11 @@ test("Full OAuth 2.1 (DCR + CIMD + PKCE + RFC 9207) and Dual-Era MCP (2026-07-28
       res.end(Buffer.from("RIFF0000WAVEfmt "));
       return;
     }
+    if (req.url === "/login") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end("<!doctype html><html><body>Sign in</body></html>");
+      return;
+    }
     res.writeHead(404);
     res.end("not found");
   });
@@ -353,6 +358,26 @@ test("Full OAuth 2.1 (DCR + CIMD + PKCE + RFC 9207) and Dual-Era MCP (2026-07-28
     const trBody = await trRes.json();
     assert.equal(trBody.result.structuredContent.segments.length, 2);
     assert.equal(trBody.result.structuredContent.segments[0].start, 0);
+
+    // transcribe on an HTML web page -> helpful error naming the URL
+    const htmlUrl = `${fixtureUrl}/login`;
+    const trHtmlRes = await mcpPost(
+      {
+        jsonrpc: "2.0",
+        id: 81,
+        method: "tools/call",
+        params: {
+          name: "transcribe",
+          arguments: { url: htmlUrl },
+          _meta: modernMeta,
+        },
+      },
+      { "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "transcribe" }
+    );
+    const trHtmlBody = await trHtmlRes.json();
+    assert.equal(trHtmlBody.result.isError, true);
+    assert.ok(trHtmlBody.result.content[0].text.includes(htmlUrl));
+    assert.match(trHtmlBody.result.content[0].text, /not an audio file/i);
 
     // 7. Legacy MCP 2025-11-25 initialize + notification + tools/list
     const initRes = await mcpPost({

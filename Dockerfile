@@ -20,8 +20,8 @@ RUN git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git /build/whisp
       -DWHISPER_BUILD_TESTS=OFF \
     && cmake --build /build/whisper.cpp/build --target whisper-cli -j"$(nproc)" \
     && mkdir -p /models \
-    && curl -fsSL -o /models/ggml-base.bin \
-      https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+    && curl -fsSL -o /models/ggml-tiny.en-q5_1.bin \
+      https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin
 
 # Stage 2: Minimal Node.js runtime with ffmpeg + whisper-cli
 FROM node:22-bookworm-slim
@@ -33,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=whisper-builder /build/whisper.cpp/build/bin/whisper-cli /usr/local/bin/whisper-cli
-COPY --from=whisper-builder /models/ggml-base.bin /app/models/ggml-base.bin
+COPY --from=whisper-builder /models/ggml-tiny.en-q5_1.bin /app/models/ggml-tiny.en-q5_1.bin
 
 WORKDIR /app
 COPY package.json ./
@@ -45,7 +45,7 @@ ENV NODE_ENV=production
 ENV PORT=8080
 ENV DATA_DIR=/app/data
 ENV WHISPER_BIN=/usr/local/bin/whisper-cli
-ENV WHISPER_MODEL=/app/models/ggml-base.bin
+ENV WHISPER_MODEL=/app/models/ggml-tiny.en-q5_1.bin
 
 EXPOSE 8080
 

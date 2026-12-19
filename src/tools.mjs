@@ -231,9 +231,13 @@ export async function defaultWhisperTranscribe(audioBuffer, { whisperBin, whispe
       "-oj",
       "-of",
       outPrefix,
+      "-bo",
+      "1",
+      "-bs",
+      "1",
       "-t",
       String(Math.max(1, Math.min(2, os.cpus().length))),
-    ], { timeout: 180_000 });
+    ], { timeout: 120_000 });
 
     const jsonPath = `${outPrefix}.json`;
     const parsed = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
@@ -261,7 +265,7 @@ export class ToolRunner {
     store,
     getBaseUrl,
     whisperBin = process.env.WHISPER_BIN || "/usr/local/bin/whisper-cli",
-    whisperModel = process.env.WHISPER_MODEL || "/app/models/ggml-base.bin",
+    whisperModel = process.env.WHISPER_MODEL || "/app/models/ggml-tiny.en-q5_1.bin",
     transcribeImpl = null,
     fetchImpl = fetch,
     allowPrivateAudio = false,
@@ -330,36 +334,65 @@ export class ToolRunner {
 
     if (name === "transcribe") {
       if (typeof args.url !== "string" || !args.url.trim()) {
-        return { isError: true, errorText: "transcribe requires a string 'url'." };
+        return { isError: true, errorText: "transcribe requires a non-empty string 'url' pointing to an audio file." };
       }
+      const rawUrl = args.url.trim();
       let parsed;
       try {
-        parsed = await assertPublicUrl(args.url, {
+        parsed = await assertPublicUrl(rawUrl, {
           allowOrigins: [new URL(baseUrl).origin],
           allowPrivate: this.allowPrivateAudio,
         });
       } catch (err) {
-        return { isError: true, errorText: `Invalid or disallowed audio URL: ${err.message}` };
+        return { isError: true, errorText: `Cannot transcribe ${rawUrl}: ${err.message}.` };
       }
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 30_000);
       let audioBuf;
+      let contentType = "";
       try {
         const res = await this.fetchImpl(parsed.toString(), { signal: controller.signal });
+        contentType = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
         if (!res.ok) {
-          return { isError: true, errorText: `Failed to fetch audio URL (HTTP ${res.status}).` };
+          return {
+            isError: true,
+            errorText: `Cannot transcribe ${rawUrl}: server returned HTTP ${res.status} instead of an audio file.`,
+          };
+        }
+        if (
+          contentType.startsWith("text/") ||
+          contentType === "application/xhtml+xml" ||
+          contentType === "application/json" ||
+          contentType === "application/xml" ||
+          contentType.startsWith("image/")
+        ) {
+          return {
+            isError: true,
+            errorText: `Cannot transcribe ${rawUrl}: URL returned ${contentType} (a web page or non-audio content), not an audio file.`,
+          };
         }
         const ab = await res.arrayBuffer();
         if (ab.byteLength === 0) {
-          return { isError: true, errorText: "Audio URL returned an empty body." };
+          return { isError: true, errorText: `Cannot transcribe ${rawUrl}: the response body was empty.` };
         }
         if (ab.byteLength > MAX_AUDIO_BYTES) {
-          return { isError: true, errorText: `Audio exceeds maximum size of ${MAX_AUDIO_BYTES} bytes.` };
+          return {
+            isError: true,
+            errorText: `Cannot transcribe ${rawUrl}: file exceeds maximum size of ${MAX_AUDIO_BYTES} bytes.`,
+          };
         }
         audioBuf = Buffer.from(ab);
+        // Sniff HTML/JSON even if content-type was missing or octet-stream
+        const head = audioBuf.subarray(0, 128).toString("utf8").trimStart().toLowerCase();
+        if (head.startsWith("<!doctype html") || head.startsWith("<html") || head.startsWith("<?xml")) {
+          return {
+            isError: true,
+            errorText: `Cannot transcribe ${rawUrl}: URL returned HTML markup (a web page), not an audio file.`,
+          };
+        }
       } catch (err) {
-        return { isError: true, errorText: `Error downloading audio: ${err.message}` };
+        return { isError: true, errorText: `Cannot transcribe ${rawUrl}: failed to download audio (${err.message}).` };
       } finally {
         clearTimeout(timer);
       }
@@ -373,8 +406,11 @@ export class ToolRunner {
             });
         const segments = Array.isArray(result?.segments) ? result.segments : [];
         return { isError: false, structured: { segments } };
-      } catch (err) {
-        return { isError: true, errorText: `Transcription failed: ${err.message}` };
+      } catch {
+        return {
+          isError: true,
+          errorText: `Cannot transcribe ${rawUrl}: the downloaded file (Content-Type: ${contentType || "unknown"}) could not be decoded as valid audio.`,
+        };
       }
     }
 

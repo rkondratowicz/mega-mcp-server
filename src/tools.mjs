@@ -235,6 +235,8 @@ export async function defaultWhisperTranscribe(audioBuffer, { whisperBin, whispe
       "1",
       "-bs",
       "1",
+      "--prompt",
+      "Use standard English punctuation and write clock times with a colon, such as 8:15 or 14:30.",
       "-t",
       String(Math.max(1, Math.min(2, os.cpus().length))),
     ], { timeout: 120_000 });
@@ -265,7 +267,7 @@ export class ToolRunner {
     store,
     getBaseUrl,
     whisperBin = process.env.WHISPER_BIN || "/usr/local/bin/whisper-cli",
-    whisperModel = process.env.WHISPER_MODEL || "/app/models/ggml-base.en-q5_1.bin",
+    whisperModel = process.env.WHISPER_MODEL || "/app/models/ggml-tiny.en-q5_1.bin",
     transcribeImpl = null,
     fetchImpl = fetch,
     allowPrivateAudio = false,

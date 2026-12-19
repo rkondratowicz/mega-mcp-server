@@ -203,6 +203,12 @@ export const TOOL_DEFINITIONS = [
   },
 ];
 
+function normalizeClockTimes(text) {
+  return text
+    .replace(/\b(at|by|from|until|before|after|around)\s+([01]?\d|2[0-3])\.([0-5]\d)\b/gi, "$1 $2:$3")
+    .replace(/\b(at|by|from|until|before|after|around)\s+([1-9]|1[0-2])([0-5]\d)\b/gi, "$1 $2:$3");
+}
+
 export async function defaultWhisperTranscribe(audioBuffer, { whisperBin, whisperModel }) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-transcribe-"));
   const inFile = path.join(tmpDir, "input.audio");
@@ -235,8 +241,6 @@ export async function defaultWhisperTranscribe(audioBuffer, { whisperBin, whispe
       "1",
       "-bs",
       "1",
-      "--prompt",
-      "Use standard English punctuation and write clock times with a colon, such as 8:15 or 14:30.",
       "-t",
       String(Math.max(1, Math.min(2, os.cpus().length))),
     ], { timeout: 120_000 });
@@ -248,7 +252,7 @@ export async function defaultWhisperTranscribe(audioBuffer, { whisperBin, whispe
       .map((item) => {
         const startMs = item?.offsets?.from ?? 0;
         const endMs = item?.offsets?.to ?? startMs;
-        const text = String(item?.text ?? "").trim();
+        const text = normalizeClockTimes(String(item?.text ?? "").trim());
         return {
           start: Math.round((startMs / 1000) * 100) / 100,
           end: Math.round((endMs / 1000) * 100) / 100,
